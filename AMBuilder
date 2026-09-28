@@ -4,14 +4,34 @@ import os
 # default-libmysqlclient-dev resolves to MariaDB on Debian derivatives (Steam Runtime included),
 # which names the static library differently depending on the distro and version.
 def FindMySQLStaticLib():
-  libdir = '/usr/lib/x86_64-linux-gnu'
+  search_dirs = ['/usr/lib/x86_64-linux-gnu']
+  # Shared deps tree used by other pluginscpp projects (lr_core, etc.)
+  deps_mdb = os.path.join(builder.sourcePath, '..', 'deps', 'mariadb', 'lib', 'mariadb')
+  if os.path.isdir(deps_mdb):
+    search_dirs.append(deps_mdb)
+  if 'MARIADB_PREFIX' in os.environ:
+    search_dirs.append(os.path.join(os.environ['MARIADB_PREFIX'], 'lib', 'mariadb'))
+    search_dirs.append(os.path.join(os.environ['MARIADB_PREFIX'], 'lib'))
   candidates = ['libmysqlclient.a', 'libmariadbclient.a', 'libmariadb.a']
-  for name in candidates:
-    path = os.path.join(libdir, name)
+  for libdir in search_dirs:
+    for name in candidates:
+      path = os.path.join(libdir, name)
+      if os.path.exists(path):
+        return path
+  raise Exception('None of {} found in {}. Install default-libmysqlclient-dev or set MARIADB_PREFIX.'.format(
+    ', '.join(candidates), ', '.join(search_dirs)))
+
+# CS2 Steam Runtime has no libssl.so.3 — link OpenSSL statically (same as lr_core).
+def FindOpenSSLStatic(name):
+  candidates = [
+    '/usr/lib/x86_64-linux-gnu/{}'.format(name),
+    '/usr/lib/{}'.format(name),
+    '/lib/x86_64-linux-gnu/{}'.format(name),
+  ]
+  for path in candidates:
     if os.path.exists(path):
       return path
-  raise Exception('None of {} found in {}. Install default-libmysqlclient-dev.'.format(
-    ', '.join(candidates), libdir))
+  raise Exception('{} not found. Install libssl-dev.'.format(name))
 
 
 # Here only one sdk should be available to generate only one executable in the end,
@@ -60,17 +80,28 @@ for sdk_target in MMSPlugin.sdk_targets:
     binary.sources += [
       'src/utils/plat_linux.cpp'
     ]
+    # Prefer system <mysql/mysql.h>; otherwise use build_support shim + deps/mariadb.
+    if not os.path.exists('/usr/include/mysql/mysql.h'):
+      binary.compiler.cxxincludes += [
+        os.path.join(builder.sourcePath, 'build_support'),
+        os.path.join(builder.sourcePath, '..', 'deps', 'mariadb', 'include', 'mariadb'),
+      ]
     binary.compiler.postlink += [
       FindMySQLStaticLib(),
+      FindOpenSSLStatic('libssl.a'),
+      FindOpenSSLStatic('libcrypto.a'),
       '-ldl',
       '-lz',
       '-lpthread',
       '-lm',
+      '-lrt',
     ]
-    binary.compiler.postlink += ['-lrt', '-lssl', '-lcrypto']
 
   if binary.compiler.family == 'gcc' or binary.compiler.family == 'clang':
     binary.compiler.cxxflags += ['-fno-rtti']
+    # gcc 8+ treats strncpy(dest, src, sizeof dest) as truncation under -Werror
+    binary.compiler.cflags += ['-Wno-stringop-truncation']
+    binary.compiler.cxxflags += ['-Wno-stringop-truncation']
 
   if binary.compiler.target.platform == 'windows':
     binary.sources += [

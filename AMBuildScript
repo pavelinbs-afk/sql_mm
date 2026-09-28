@@ -163,6 +163,7 @@ class MMSPluginConfig(object):
         '-Wno-switch',
         '-Wno-unknown-pragmas',
         '-Wno-dangling-else',
+        '-Wno-stringop-truncation',
         '-msse',
         '-fPIC',
       ]

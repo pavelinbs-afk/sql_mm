@@ -24,7 +24,7 @@
 #include <igameevents.h>
 #include "igamesystem.h"
 
-#define SQLMM_VERSION "1.3.4.2"
+#define SQLMM_VERSION "1.3.4.3"
 
 class SQLPlugin : public ISmmPlugin, public IMetamodListener
 {
