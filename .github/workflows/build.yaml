@@ -24,7 +24,7 @@ jobs:
           sed -i '/-security/d' /etc/apt/sources.list
           apt-get update -o Acquire::Check-Valid-Until=false
           apt-get install -y --no-install-recommends --no-install-suggests \
-            git python3-pip default-libmysqlclient-dev lld
+            git python3-pip default-libmysqlclient-dev libssl-dev lld
           ls -l /usr/lib/x86_64-linux-gnu/libmysqlclient.a \
                 /usr/lib/x86_64-linux-gnu/libmariadbclient.a \
                 /usr/lib/x86_64-linux-gnu/libmariadb.a 2>/dev/null || true

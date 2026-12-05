@@ -21,17 +21,42 @@ def FindMySQLStaticLib():
   raise Exception('None of {} found in {}. Install default-libmysqlclient-dev or set MARIADB_PREFIX.'.format(
     ', '.join(candidates), ', '.join(search_dirs)))
 
-# CS2 Steam Runtime has no libssl.so.3 — link OpenSSL statically (same as lr_core).
+# Link OpenSSL statically so the plugin does not depend on the game's libssl
+# (Steam Runtime sniper ships 1.1; hosts with only libssl.so.3 would also break).
+# MariaDB must be built against the same OpenSSL major as these .a files —
+# OpenSSL 3 turns SSL_get_peer_certificate into SSL_get1_peer_certificate.
 def FindOpenSSLStatic(name):
   candidates = [
     '/usr/lib/x86_64-linux-gnu/{}'.format(name),
     '/usr/lib/{}'.format(name),
     '/lib/x86_64-linux-gnu/{}'.format(name),
   ]
+  if 'OPENSSL_PREFIX' in os.environ:
+    prefix = os.environ['OPENSSL_PREFIX']
+    candidates = [
+      os.path.join(prefix, 'lib', name),
+      os.path.join(prefix, 'lib64', name),
+    ] + candidates
   for path in candidates:
     if os.path.exists(path):
       return path
-  raise Exception('{} not found. Install libssl-dev.'.format(name))
+  raise Exception('{} not found. Install libssl-dev (matching MariaDB OpenSSL major).'.format(name))
+
+def AssertOpenSSLMatchesMariaDB(mysql_lib, ssl_lib):
+  """Fail early if MariaDB needs OpenSSL 3 but we are linking OpenSSL 1.1 (or vice versa)."""
+  try:
+    import subprocess
+    undef = subprocess.check_output(['nm', '-u', mysql_lib], stderr=subprocess.DEVNULL).decode('utf-8', 'replace')
+    defined = subprocess.check_output(['nm', ssl_lib], stderr=subprocess.DEVNULL).decode('utf-8', 'replace')
+  except (OSError, subprocess.CalledProcessError):
+    return
+  needs_ossl3 = 'SSL_get1_peer_certificate' in undef
+  has_ossl3 = 'SSL_get1_peer_certificate' in defined
+  if needs_ossl3 and not has_ossl3:
+    raise Exception(
+      'MariaDB ({}) needs OpenSSL 3 (SSL_get1_peer_certificate), but {} is OpenSSL 1.x. '
+      'Rebuild deps/mariadb against this OpenSSL, or point OPENSSL_PREFIX at OpenSSL 3 static libs.'.format(
+        mysql_lib, ssl_lib))
 
 
 # Here only one sdk should be available to generate only one executable in the end,
@@ -86,10 +111,14 @@ for sdk_target in MMSPlugin.sdk_targets:
         os.path.join(builder.sourcePath, 'build_support'),
         os.path.join(builder.sourcePath, '..', 'deps', 'mariadb', 'include', 'mariadb'),
       ]
+    mysql_lib = FindMySQLStaticLib()
+    ssl_lib = FindOpenSSLStatic('libssl.a')
+    crypto_lib = FindOpenSSLStatic('libcrypto.a')
+    AssertOpenSSLMatchesMariaDB(mysql_lib, ssl_lib)
     binary.compiler.postlink += [
-      FindMySQLStaticLib(),
-      FindOpenSSLStatic('libssl.a'),
-      FindOpenSSLStatic('libcrypto.a'),
+      mysql_lib,
+      ssl_lib,
+      crypto_lib,
       '-ldl',
       '-lz',
       '-lpthread',
